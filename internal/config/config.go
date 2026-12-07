@@ -131,6 +131,10 @@ func ParseConfig(filename string) ([]DataPoint, error) {
 			break
 		}
 	}
+	// A read error would otherwise pass for the simple format.
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read config file: %v", err)
+	}
 
 	// Reopen file for actual parsing
 	file.Close()
