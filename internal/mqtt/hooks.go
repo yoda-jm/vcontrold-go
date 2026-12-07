@@ -321,9 +321,20 @@ func (hm *HookManager) executeWriteAddress(action config.MQTTHookAction, payload
 
 	// Parse payload as raw bytes or value
 	var writeData []byte
+	bounded := action.MinValue != nil || action.MaxValue != nil
 
 	// Try to parse as numeric value first
 	if value, err := strconv.ParseFloat(strings.TrimSpace(payload), 64); err == nil {
+		// The bounds are in the payload's unit, so they are checked before
+		// any transform. Until 2026-12-07 they were configured on every
+		// write_address hook but never applied.
+		if action.MinValue != nil && value < *action.MinValue {
+			return fmt.Errorf("value %g below minimum %g for address 0x%04X", value, *action.MinValue, targetAddress)
+		}
+		if action.MaxValue != nil && value > *action.MaxValue {
+			return fmt.Errorf("value %g above maximum %g for address 0x%04X", value, *action.MaxValue, targetAddress)
+		}
+
 		// Transform if needed
 		if action.Transform == "multiply_10" {
 			value *= 10
@@ -334,6 +345,10 @@ func (hm *HookManager) executeWriteAddress(action config.MQTTHookAction, payload
 		if err != nil {
 			return fmt.Errorf("cannot encode value for address 0x%04X: %v", targetAddress, err)
 		}
+	} else if bounded {
+		// A hook with bounds expects a number: writing the text's bytes
+		// instead would bypass them.
+		return fmt.Errorf("payload %q is not a number, address 0x%04X expects one", payload, targetAddress)
 	} else {
 		// Treat as raw string/bytes
 		writeData = []byte(payload)

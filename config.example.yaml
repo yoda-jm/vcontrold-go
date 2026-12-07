@@ -354,6 +354,21 @@ mqtt_hooks:
       min_value: 3.0
       max_value: 30.0
 
+  # Heating curve slope M2 (0x3305, 1 byte, unit UN = V/10). The payload is
+  # the slope as the panel shows it (1.5); multiply_10 turns it into the byte
+  # (15). The bounds apply to the payload, before the transform. Verified on
+  # hardware on 2026-12-07: 1.4 written back unchanged, then 1.5, both read
+  # back, and the M2 flow followed the curve.
+  - topic: "openv/setNeigungM2"
+    description: "Heating curve slope M2 (0x3305, 1 byte, unit UN)"
+    enabled: true
+    action:
+      type: "write_address"
+      address: "0x3305"
+      transform: "multiply_10"
+      min_value: 1.0
+      max_value: 2.0
+
   # Operating mode M2 (0x3301 per vito.xml, getBetriebArtM2).
   - topic: "openv/setBetriebArtM2"
     description: "Operating mode M2 (0x3301, 1 byte, unit BA)"
