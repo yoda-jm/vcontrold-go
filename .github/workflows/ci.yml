@@ -13,8 +13,13 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same ref cancels the older run. The group carries a
+# generation suffix because GitHub can leave a run queued forever that nobody
+# can cancel (07/12/2026: cancel and force-cancel return 409, delete 403), and
+# such a run blocks every later run of its group. Bump the suffix to step past
+# one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-g2-${{ github.ref }}
   cancel-in-progress: true
 
 env:
