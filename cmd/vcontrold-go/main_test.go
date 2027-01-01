@@ -6,6 +6,7 @@ import (
 	"github.com/yoda-jm/vcontrold-go/internal/viessmann"
 	"io"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -332,6 +333,74 @@ func TestRunApplication(t *testing.T) {
 
 			if !tt.expectError && err != nil {
 				t.Errorf("Unexpected error: %v", err)
+			}
+		})
+	}
+}
+
+// TestReadSingleAddressSizeOverride checks that -size reaches the device for an
+// address the configuration already declares, not only for an unknown one.
+func TestReadSingleAddressSizeOverride(t *testing.T) {
+	// Burner starts as read from the boiler on 2026-08-08: 206315 over four
+	// bytes, 9707 when cut to two.
+	frame := []byte{0xEB, 0x25, 0x03, 0x00}
+
+	tests := []struct {
+		name      string
+		address   string
+		dataType  string
+		size      int
+		wantBytes int
+		wantType  string
+	}{
+		{"configured address, no override", "0x088A", "Int", 0, 2, "Int"},
+		{"configured address, wider override", "0x088A", "Int", 4, 4, "Int4"},
+		{"configured address, narrower override", "0x088A", "Int", 1, 1, "Byte"},
+		{"configured address, same size keeps the signed type", "0x088A", "SInt", 2, 2, "SInt"},
+		{"unknown address, override", "0x088B", "Int", 4, 4, "Int4"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			serial := viessmann.NewMockSerialCommunicator()
+			serial.SetResponse(0x088A, frame)
+			serial.SetResponse(0x088B, frame)
+
+			readerConfig := viessmann.NewTestReaderConfig("mock-device")
+			readerConfig.SerialComm = serial
+			reader := viessmann.NewReaderWithDependencies(readerConfig)
+			defer reader.Close()
+
+			path := filepath.Join(t.TempDir(), "datapoints.txt")
+			content := "BurnerStarts 0x088A 2 " + tt.dataType + "\n"
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := reader.LoadConfig(path); err != nil {
+				t.Fatalf("Failed to load test config: %v", err)
+			}
+
+			probe := singleRead{address: tt.address, size: tt.size}
+			if err := runApplication(reader, &config.Config{}, probe); err != nil {
+				t.Fatalf("Unexpected error: %v", err)
+			}
+
+			address, err := config.ParseHexAddress(tt.address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cached, ok := readerConfig.Cache.Get(address)
+			if !ok {
+				t.Fatal("The reading was not cached")
+			}
+			if raw, _ := cached.RawValue.([]byte); len(raw) != tt.wantBytes {
+				t.Errorf("Expected %d bytes read, got % X", tt.wantBytes, raw)
+			}
+			if cached.DataType != tt.wantType {
+				t.Errorf("Expected type %s, got %s", tt.wantType, cached.DataType)
+			}
+			if got := reader.GetDataPoints()[0].Size; got != 2 {
+				t.Errorf("The override changed the configured size to %d", got)
 			}
 		})
 	}

@@ -93,6 +93,17 @@ func readSingleAddress(reader *viessmann.Reader, addressStr string, cfg *config.
 		fmt.Printf("Found parameter: %s\n", foundDataPoint.Name)
 		fmt.Printf("Type: %s, Size: %d bytes\n", foundDataPoint.DataType, foundDataPoint.Size)
 
+		// The override matters most here: a configured address whose declared
+		// length is too short is how a truncated counter shows itself. The
+		// type follows the size, or the extra bytes would be read and then
+		// dropped. An unchanged size keeps the configured type, which may
+		// carry a sign that DataTypeForSize knows nothing about.
+		if sizeOverride > 0 && sizeOverride != foundDataPoint.Size {
+			foundDataPoint.Size = sizeOverride
+			foundDataPoint.DataType = viessmann.DataTypeForSize(sizeOverride)
+			fmt.Printf("Using -size override: Type=%s, Size=%d bytes\n", foundDataPoint.DataType, foundDataPoint.Size)
+		}
+
 		reading := reader.ReadParameter(*foundDataPoint, foundIndex)
 
 		if reading.Success {
