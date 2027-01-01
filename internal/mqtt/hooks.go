@@ -252,6 +252,7 @@ func (hm *HookManager) executeSetTemperature(action config.MQTTHookAction, paylo
 			return fmt.Errorf("failed to write temperature %.1f°C to address 0x%04X: %v", temp, targetAddress, err)
 		}
 		logging.Info("MQTT Hook: Set temperature to %.1f°C at address 0x%04X", temp, targetAddress)
+		hm.rereadAfterWrite(targetAddress)
 		return nil
 	}
 
@@ -302,6 +303,7 @@ func (hm *HookManager) executeSetMode(action config.MQTTHookAction, payload stri
 			return fmt.Errorf("failed to write mode %s to address 0x%04X: %v", mode, targetAddress, err)
 		}
 		logging.Info("MQTT Hook: Set mode to %s at address 0x%04X", mode, targetAddress)
+		hm.rereadAfterWrite(targetAddress)
 		return nil
 	}
 
@@ -361,6 +363,7 @@ func (hm *HookManager) executeWriteAddress(action config.MQTTHookAction, payload
 			return fmt.Errorf("failed to write to address 0x%04X: %v", targetAddress, err)
 		}
 		logging.Info("MQTT Hook: Wrote %v to address 0x%04X", writeData, targetAddress)
+		hm.rereadAfterWrite(targetAddress)
 		return nil
 	}
 
@@ -414,10 +417,34 @@ func (hm *HookManager) executeWriteParameter(action config.MQTTHookAction, paylo
 			return fmt.Errorf("failed to write to parameter '%s' (0x%04X): %v", action.Parameter, targetAddress, err)
 		}
 		logging.Info("MQTT Hook: Wrote %.1f to parameter '%s' (0x%04X)", value, action.Parameter, targetAddress)
+		hm.rereadAfterWrite(targetAddress)
 		return nil
 	}
 
 	return fmt.Errorf("write operations not supported by current serial communicator")
+}
+
+// rereadAfterWrite reads an address back once a write was accepted, so that the
+// new value reaches the cache and, through it, MQTT.
+//
+// Setpoints are polled every few minutes. Until the next poll the retained state
+// topic still carries the old value, and Home Assistant, which trusts that
+// topic, puts the thermostat back on it. The value is read rather than assumed:
+// what is published is what the controller holds, even if it clamped the write.
+//
+// A failed read does not fail the write, which the controller has acknowledged:
+// the next poll catches up.
+func (hm *HookManager) rereadAfterWrite(address uint16) {
+	for i, dp := range hm.reader.GetDataPoints() {
+		if dp.Address != address {
+			continue
+		}
+		if reading := hm.reader.ReadParameter(dp, i); !reading.Success {
+			logging.Warn("MQTT Hook: wrote 0x%04X but could not read it back: %s", address, reading.Error)
+		}
+		return
+	}
+	logging.Debug("MQTT Hook: 0x%04X is not a configured data point, not read back", address)
 }
 
 // findTemperatureSetpoint finds the address for temperature setpoints by zone or parameter name
